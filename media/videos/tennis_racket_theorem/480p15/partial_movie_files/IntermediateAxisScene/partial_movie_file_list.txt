@@ -1,0 +1,3 @@
+# This file records the segment order used by Manim.
+file 'file:/workspaces/Tennis-Racket-Theorem/media/videos/tennis_racket_theorem/480p15/partial_movie_files/IntermediateAxisScene/a50014a67b084ef2c21f7ca63f7bf238c876923edb762a4966131a80d800aeb1.mp4'
+file 'file:/workspaces/Tennis-Racket-Theorem/media/videos/tennis_racket_theorem/480p15/partial_movie_files/IntermediateAxisScene/f8813e0644ac11a41f08f8f40eee641a9d86cb1108db5da0447ae4ec3d7fb5b1.mp4'
