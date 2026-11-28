@@ -1,0 +1,518 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>T-shaped Rigid Body — Intermediate Axis Theorem</title>
+<style>
+  :root { color-scheme: dark; --bg:#0b1020; --panel:#131c31; --line:#293650; --text:#e8eef9; --muted:#aab8cf; --accent:#6ee7d8; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.45 system-ui,Segoe UI,Arial,sans-serif; }
+  header { padding:16px 20px 10px; border-bottom:1px solid var(--line); }
+  h1 { margin:0 0 4px; font-size:21px; }
+  header p { margin:0; color:var(--muted); }
+  main { display:grid; grid-template-columns:minmax(0,1fr) 330px; gap:14px; padding:14px; max-width:1500px; margin:auto; }
+  #view { min-height:560px; height:calc(100vh - 112px); background:radial-gradient(ellipse at 50% 45%,#1b2a45,#080d18 72%); border:1px solid var(--line); border-radius:12px; overflow:hidden; position:relative; }
+  #view canvas { display:block; position:absolute; inset:0; z-index:0; width:100%; height:100%; pointer-events:none; }
+  #overlay { position:absolute; left:14px; top:12px; z-index:5; pointer-events:none; color:#dce8fa; text-shadow:0 1px 4px #000; }
+  .axis-track-controls { position:relative; z-index:11; display:flex; align-items:center; flex-wrap:wrap; gap:6px; margin-top:10px; pointer-events:auto; }
+  .axis-track-controls button { position:relative; z-index:12; pointer-events:auto; touch-action:manipulation; }
+  .track-label { color:#b8c6dc; font-size:12px; margin-right:2px; }
+  button.track-btn { padding:5px 10px; min-width:34px; font-size:12px; background:rgba(24,38,61,.94); border-color:#425a7e; }
+  button.track-btn.active { background:#0d766e; border-color:#42cfc0; box-shadow:0 0 0 1px rgba(66,207,192,.18) inset; }
+  #trackX.active { background:#8c343b; border-color:#ff7777; }
+  #trackY.active { background:#236343; border-color:#70e39a; }
+  #trackZ.active { background:#244e8a; border-color:#76aaff; }
+  #overlay strong { display:block; font-size:15px; }
+  #overlay span { color:#b8c6dc; font-size:12px; }
+  #visualHUD { display:flex; flex-wrap:wrap; gap:7px; margin-top:9px; max-width:520px; }
+  .hud-chip { background:rgba(13,21,38,.82); border:1px solid #354968; border-radius:7px; padding:5px 9px; color:#dce8fa; font-size:11px; backdrop-filter:blur(6px); }
+  .hud-chip b { color:#fff; font-variant-numeric:tabular-nums; }
+  .legend-dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:5px; }
+  aside { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:15px; overflow:auto; max-height:calc(100vh - 112px); }
+  h2 { margin:0 0 12px; font-size:16px; }
+  .section { padding:12px 0; border-top:1px solid var(--line); }
+  .control { margin:10px 0 14px; }
+  .label { display:flex; justify-content:space-between; gap:10px; color:var(--muted); margin-bottom:5px; }
+  .label output { color:var(--text); font-variant-numeric:tabular-nums; }
+  input[type=range] { width:100%; accent-color:var(--accent); }
+  .buttons { display:flex; gap:8px; flex-wrap:wrap; }
+  button { background:#243653; color:var(--text); border:1px solid #3b5277; border-radius:8px; padding:9px 12px; cursor:pointer; }
+  button.primary { background:#0d766e; border-color:#26a69a; }
+  button:hover { filter:brightness(1.15); }
+  .readout { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .metric { background:#0d1526; border:1px solid var(--line); border-radius:8px; padding:9px; }
+  .metric small { display:block; color:var(--muted); }
+  .metric b { font-size:16px; font-variant-numeric:tabular-nums; }
+  .axis-x { color:#ff7777; } .axis-y { color:#70e39a; } .axis-z { color:#76aaff; }
+  .hint { color:var(--muted); font-size:12px; }
+  .status { margin-top:10px; padding:9px; border-radius:8px; background:#0d1526; color:#c7d5e9; }
+  @media(max-width:900px) { main { grid-template-columns:1fr; } #view { height:60vh; min-height:390px; } aside { max-height:none; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>T-shaped rigid body — Tennis Racket Theorem</h1>
+  <p>Torque-free Euler dynamics • RK4 integration • quaternion orientation • drag to orbit the camera</p>
+</header>
+<main>
+  <section id="view">
+    <div id="overlay">
+      <strong>T-body · Intermediate-axis experiment</strong>
+      <span>Drag to orbit · Scroll to zoom · Body-fixed principal axes</span>
+      <div id="visualHUD">
+        <div class="hud-chip"><span class="legend-dot" style="background:#ff7777"></span>x <b>principal axis</b></div>
+        <div class="hud-chip"><span class="legend-dot" style="background:#70e39a"></span>y <b>principal axis</b></div>
+        <div class="hud-chip"><span class="legend-dot" style="background:#76aaff"></span>z <b>principal axis</b></div>
+        <div class="hud-chip"><span class="legend-dot" style="background:#ffd166"></span>ω <b>angular velocity</b></div>
+        <div class="hud-chip"><span class="legend-dot" style="background:#c084fc"></span>L <b>angular momentum</b></div>
+      </div>
+      <div class="axis-track-controls">
+        <span class="track-label">Track axis:</span>
+        <button type="button" class="track-btn active" id="trackX">X</button>
+        <button type="button" class="track-btn active" id="trackY">Y</button>
+        <button type="button" class="track-btn active" id="trackZ">Z</button>
+        <button type="button" class="track-btn" id="trackAll">All</button>
+        <button type="button" class="track-btn" id="clearTracks">Clear trails</button>
+      </div>
+    </div>
+  </section>
+  <aside>
+    <h2>Simulation controls</h2>
+    <div class="buttons">
+      <button class="primary" id="play">Pause</button>
+      <button id="reset">Reset orientation</button>
+      <button id="kick">Add small perturbation</button>
+    </div>
+    <div class="section">
+      <h2>Change T-body geometry</h2>
+      <div class="control"><div class="label"><label for="cross">Crossbar length</label><output id="crossVal"></output></div><input id="cross" type="range" min="2" max="6" step=".1" value="4"></div>
+      <div class="control"><div class="label"><label for="stem">Stem length</label><output id="stemVal"></output></div><input id="stem" type="range" min="1" max="5" step=".1" value="3"></div>
+      <div class="control"><div class="label"><label for="thick">Bar thickness</label><output id="thickVal"></output></div><input id="thick" type="range" min=".12" max=".65" step=".01" value=".3"></div>
+      <p class="hint">The moments of inertia are recalculated from the two rectangular bars, using uniform density and the parallel-axis theorem. The body remains a rigid T.</p>
+    </div>
+    <div class="section">
+      <h2>Initial angular velocity (body frame)</h2>
+      <div class="control"><div class="label"><label for="wx">ωx</label><output id="wxVal"></output></div><input id="wx" type="range" min="-5" max="5" step=".05" value="3"></div>
+      <div class="control"><div class="label"><label for="wy">ωy</label><output id="wyVal"></output></div><input id="wy" type="range" min="-5" max="5" step=".05" value=".12"></div>
+      <div class="control"><div class="label"><label for="wz">ωz</label><output id="wzVal"></output></div><input id="wz" type="range" min="-5" max="5" step=".05" value=".08"></div>
+      <div class="control"><div class="label"><label for="speed">Playback speed</label><output id="speedVal"></output></div><input id="speed" type="range" min=".1" max="3" step=".1" value="1"></div>
+      <p class="hint">For the intermediate-axis flip, start with angular velocity mostly along whichever body axis has the middle moment, plus a small perturbation along the other axes.</p>
+    </div>
+    <div class="section">
+      <h2>Calculated principal moments</h2>
+      <div class="readout">
+        <div class="metric"><small class="axis-x">I<sub>x</sub></small><b id="Ix">—</b></div>
+        <div class="metric"><small class="axis-y">I<sub>y</sub></small><b id="Iy">—</b></div>
+        <div class="metric"><small class="axis-z">I<sub>z</sub></small><b id="Iz">—</b></div>
+        <div class="metric"><small>Ordering</small><b id="order">—</b></div>
+      </div>
+      <div class="status" id="status">Calculating rigid-body properties…</div>
+    </div>
+    <div class="section">
+      <h2>Physics verification</h2>
+      <div class="readout">
+        <div class="metric"><small>Rotational energy E</small><b id="energyNow">—</b></div>
+        <div class="metric"><small>Energy drift</small><b id="energyDrift">—</b></div>
+        <div class="metric"><small>Angular momentum |L|</small><b id="momentumNow">—</b></div>
+        <div class="metric"><small>|L| drift</small><b id="momentumDrift">—</b></div>
+      </div>
+      <div class="readout" style="margin-top:9px">
+        <div class="metric"><small>Flip-plane crossings</small><b id="flipCount">0</b></div>
+        <div class="metric"><small>Flip-to-flip interval</small><b id="flipInterval">—</b></div>
+      </div>
+      <div class="status" style="margin-top:9px">
+        <b>Angular-velocity cycle period</b><br>
+        <span id="periodValue">Waiting for one complete cycle…</span><br>
+        <span class="hint" id="periodMethod">Measured from repeated same-direction Poincaré-section crossings.</span>
+      </div>
+      <div class="status" style="margin-top:8px">
+        <b>Orientation return</b><br>
+        <span id="orientationReturn">Not yet detected</span><br>
+        <span class="hint">A full attitude return is distinct from an angular-velocity cycle; a free asymmetric top can precess.</span>
+      </div>
+      <div class="control" style="margin-top:12px">
+        <div class="label"><span>Simulation time</span><output id="simTimeValue">0.000 s</output></div>
+      </div>
+      <canvas id="omegaPlot" width="620" height="190" style="width:100%;height:auto;background:#0b1220;border:1px solid #293650;border-radius:8px"></canvas>
+      <p class="hint">Live body-frame angular velocity: ωx (red), ωy (green), ωz (blue). Period is the angular-velocity-state recurrence period, not necessarily the time for the entire body orientation to return exactly to its starting orientation.</p>
+    </div>
+    <p class="hint">Model assumptions: two non-overlapping cuboids joined into a T, uniform density, no external torque. Energy and angular-momentum magnitude should remain constant up to numerical integration error.</p>
+  </aside>
+</main>
+
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.161.0/build/three.module.js"}}
+</script>
+<script type="module">
+import * as THREE from 'three';
+
+const view = document.getElementById('view');
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x090f1d);
+const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 100);
+camera.position.set(7, 5, 8);
+const renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+view.appendChild(renderer.domElement);
+scene.add(new THREE.HemisphereLight(0xbdd7ff, 0x172033, 2.0));
+const key = new THREE.DirectionalLight(0xffffff, 2.2); key.position.set(5,8,6); scene.add(key);
+const grid = new THREE.GridHelper(12, 12, 0x40516d, 0x26354c); grid.position.y = -2.6; scene.add(grid);
+const worldAxes = new THREE.AxesHelper(2.2); scene.add(worldAxes);
+const omegaArrow = new THREE.ArrowHelper(new THREE.Vector3(1,0,0), new THREE.Vector3(0,0,0), 1, 0xffd166, .18, .09);
+const momentumArrow = new THREE.ArrowHelper(new THREE.Vector3(0,1,0), new THREE.Vector3(0,0,0), 1, 0xc084fc, .18, .09);
+scene.add(omegaArrow, momentumArrow);
+
+const body = new THREE.Group(); scene.add(body);
+let geometryGroup = new THREE.Group(); body.add(geometryGroup);
+let bodyAxes = new THREE.Group(); body.add(bodyAxes);
+const ghost = new THREE.Group(); scene.add(ghost);
+const axisTrailColors = {x:0xff7777, y:0x70e39a, z:0x76aaff};
+const axisTrails = {};
+const axisTrailPoints = {x:[], y:[], z:[]};
+const axisTrailEnabled = {x:true, y:true, z:true};
+let suppressTrailCaptureOnce = false;
+for (const axis of ['x','y','z']) {
+  const geometry = new THREE.BufferGeometry();
+  const material = new THREE.LineBasicMaterial({
+    color:axisTrailColors[axis], transparent:true, opacity:.9
+  });
+  const line = new THREE.Line(geometry, material);
+  line.visible = true;
+  axisTrails[axis] = {geometry, line};
+  scene.add(line);
+}
+const mat = new THREE.MeshStandardMaterial({color:0xd7e5f7, roughness:.38, metalness:.18});
+const crossMat = new THREE.MeshStandardMaterial({color:0xf0b45b, roughness:.4, metalness:.1});
+const stemMat = new THREE.MeshStandardMaterial({color:0xd7e5f7, roughness:.38, metalness:.18});
+
+function arrow(dir, color, length=2.1) {
+  const a = new THREE.ArrowHelper(dir.clone().normalize(), new THREE.Vector3(0,0,0), length, color, .22, .11);
+  return a;
+}
+function makeTextSprite(text,color) {
+  const canvas=document.createElement('canvas');canvas.width=256;canvas.height=96;
+  const c=canvas.getContext('2d');c.clearRect(0,0,256,96);
+  c.font='bold 58px system-ui';c.fillStyle=color;c.textAlign='center';c.fillText(text,128,67);
+  const tex=new THREE.CanvasTexture(canvas);
+  const sprite=new THREE.Sprite(new THREE.SpriteMaterial({map:tex,transparent:true,depthTest:false}));
+  sprite.scale.set(.72,.27,1);return sprite;
+}
+function makeAxisArrows() {
+  bodyAxes.clear();
+  const ax=arrow(new THREE.Vector3(1,0,0),0xff5555,2.4);
+  const ay=arrow(new THREE.Vector3(0,1,0),0x55e58a,2.4);
+  const az=arrow(new THREE.Vector3(0,0,1),0x5599ff,2.4);
+  bodyAxes.add(ax,ay,az);
+  const lx=makeTextSprite('x','#ff7777');lx.position.set(2.65,0,0);
+  const ly=makeTextSprite('y','#70e39a');ly.position.set(0,2.65,0);
+  const lz=makeTextSprite('z','#76aaff');lz.position.set(0,0,2.65);
+  bodyAxes.add(lx,ly,lz);
+}
+makeAxisArrows();
+
+let props = null;
+let state = null;
+let running = true;
+let simTime = 0;
+let last = performance.now();
+let initialEnergy = 0, initialMomentum = 0;
+let periodCrossings = [], estimatedPeriod = null;
+let flipCrossings = [], flipInterval = null, flipCount = 0;
+let previousStemProjection = 1, orientationReturnTime = null;
+let omegaHistory = [];
+const HISTORY_SECONDS = 12;
+let drag = false, prev = {x:0,y:0}, spherical = new THREE.Spherical().setFromVector3(camera.position);
+view.addEventListener('pointerdown',e=>{
+ if (e.target.closest('.axis-track-controls')) return;
+ drag=true;prev={x:e.clientX,y:e.clientY};
+ view.setPointerCapture(e.pointerId);
+});
+view.addEventListener('pointerup',()=>drag=false);
+view.addEventListener('pointermove',e=>{
+ if(!drag)return;
+ spherical.theta -= (e.clientX-prev.x)*.006;
+ spherical.phi = THREE.MathUtils.clamp(spherical.phi+(e.clientY-prev.y)*.006,.15,Math.PI-.15);
+ prev={x:e.clientX,y:e.clientY}; camera.position.setFromSpherical(spherical); camera.lookAt(0,0,0);
+});
+view.addEventListener('wheel',e=>{camera.position.multiplyScalar(e.deltaY>0?1.08:.92);spherical.setFromVector3(camera.position);camera.lookAt(0,0,0);},{passive:true});
+
+const $ = id => document.getElementById(id);
+const val = id => Number($(id).value);
+const fmt = x => Number(x).toFixed(3);
+
+// T is made from two non-overlapping rectangular cuboids.
+// Crossbar: Lx × t × t, centered at y=0.
+// Stem: t × Ly × t, attached beneath the crossbar.
+// Uniform density is set to 1; absolute mass scale does not affect free rotation.
+function calculateProperties() {
+  const Lx=val('cross'), Ly=val('stem'), t=val('thick'), d=t;
+  const mc=Lx*t*d, ms=t*Ly*d;
+  const yc=0, ys=-(t/2+Ly/2);
+  const M=mc+ms, ycm=(mc*yc+ms*ys)/M;
+  function cuboid(m,dx,dy,dz,ycenter) {
+    const dyc=ycenter-ycm;
+    return [
+      m*(dy*dy+dz*dz)/12 + m*dyc*dyc,
+      m*(dx*dx+dz*dz)/12,
+      m*(dx*dx+dy*dy)/12 + m*dyc*dyc
+    ];
+  }
+  const a=cuboid(mc,Lx,t,d,yc), b=cuboid(ms,t,Ly,d,ys);
+  return {I:[a[0]+b[0],a[1]+b[1],a[2]+b[2]], ycm, Lx,Ly,t,d};
+}
+function rebuildBody() {
+  props=calculateProperties();
+  geometryGroup.clear();
+  const {Lx,Ly,t,d,ycm}=props;
+  const cross = new THREE.Mesh(new THREE.BoxGeometry(Lx,t,d),crossMat);
+  cross.position.set(0,-ycm,0); // COM is origin
+  const stem = new THREE.Mesh(new THREE.BoxGeometry(t,Ly,d),stemMat);
+  stem.position.set(0,-(t/2+Ly/2)-ycm,0);
+  geometryGroup.add(cross,stem);
+  geometryGroup.add(new THREE.Mesh(new THREE.SphereGeometry(t*.09,16,12),new THREE.MeshStandardMaterial({color:0xffffff})));
+  ghost.clear();
+  const ghostMat=new THREE.MeshBasicMaterial({color:0x75a8d8,transparent:true,opacity:.12,wireframe:true,depthWrite:false});
+  const ghostCross=new THREE.Mesh(new THREE.BoxGeometry(Lx,t,d),ghostMat);
+  ghostCross.position.set(0,-ycm,0);
+  const ghostStem=new THREE.Mesh(new THREE.BoxGeometry(t,Ly,d),ghostMat);
+  ghostStem.position.set(0,-(t/2+Ly/2)-ycm,0);
+  ghost.add(ghostCross,ghostStem);
+  $('Ix').textContent=fmt(props.I[0]);
+  $('Iy').textContent=fmt(props.I[1]);
+  $('Iz').textContent=fmt(props.I[2]);
+  const order=['x','y','z'].map((axis,i)=>({axis,I:props.I[i]})).sort((a,b)=>a.I-b.I);
+  $('order').textContent=order.map(o=>o.axis).join(' < ');
+  $('status').textContent=`Minimum: ${order[0].axis.toUpperCase()}  •  Intermediate: ${order[1].axis.toUpperCase()}  •  Maximum: ${order[2].axis.toUpperCase()}`;
+  resetSimulation();
+}
+function qmul(a,b) {
+ const [w,x,y,z]=a,[W,X,Y,Z]=b;
+ return [w*W-x*X-y*Y-z*Z,w*X+x*W+y*Z-z*Y,w*Y-x*Z+y*W+z*X,w*Z+x*Y-y*X+z*W];
+}
+function qnorm(q){const n=Math.hypot(...q);return q.map(v=>v/n);}
+function derivative(s) {
+ const [wx,wy,wz]=s.slice(0,3), q=s.slice(3), [Ix,Iy,Iz]=props.I;
+ const dwx=((Iy-Iz)/Ix)*wy*wz;
+ const dwy=((Iz-Ix)/Iy)*wz*wx;
+ const dwz=((Ix-Iy)/Iz)*wx*wy;
+ const qd=qmul(q,[0,wx,wy,wz]).map(v=>.5*v);
+ return [dwx,dwy,dwz,...qd];
+}
+function plus(s,k,a){return s.map((v,i)=>v+a*k[i]);}
+function rk4(s,h) {
+ const k1=derivative(s), k2=derivative(plus(s,k1,h/2)), k3=derivative(plus(s,k2,h/2)), k4=derivative(plus(s,k3,h));
+ const out=s.map((v,i)=>v+h*(k1[i]+2*k2[i]+2*k3[i]+k4[i])/6);
+ out.splice(3,4,...qnorm(out.slice(3)));
+ return out;
+}
+function energyAndMomentum(s=state) {
+ const w=s.slice(0,3), [Ix,Iy,Iz]=props.I;
+ const E=.5*(Ix*w[0]**2+Iy*w[1]**2+Iz*w[2]**2);
+ const L=Math.hypot(Ix*w[0],Iy*w[1],Iz*w[2]);
+ return {E,L};
+}
+function resetSimulation() {
+ state=[val('wx'),val('wy'),val('wz'),1,0,0,0];
+ simTime=0; body.quaternion.set(0,0,0,1);
+ periodCrossings=[]; estimatedPeriod=null; omegaHistory=[];
+ flipCrossings=[];flipInterval=null;flipCount=0;orientationReturnTime=null;
+ previousStemProjection=1;
+ clearAxisTrails();
+ $('flipCount').textContent='0';$('flipInterval').textContent='—';
+ $('orientationReturn').textContent='Not yet detected';
+ const initial=energyAndMomentum(state);
+ initialEnergy=initial.E; initialMomentum=initial.L;
+ running=true; $('play').textContent='Pause'; $('play').classList.add('primary');
+}
+function trackPeriod(oldState,newState,oldTime,newTime) {
+ const minIndex=props.I.indexOf(Math.min(...props.I));
+ const maxIndex=props.I.indexOf(Math.max(...props.I));
+ const a=oldState[minIndex], b=newState[minIndex];
+ // Poincaré section: positive-going zero crossing of the minimum-inertia
+ // component, restricted to the positive half of the maximum-axis component.
+ if(a<0 && b>=0 && newState[maxIndex]>0) {
+   const fraction = (0-a)/(b-a);
+   const crossingTime=oldTime+fraction*(newTime-oldTime);
+   periodCrossings.push(crossingTime);
+   if(periodCrossings.length>=2) {
+     estimatedPeriod=periodCrossings[periodCrossings.length-1]-periodCrossings[periodCrossings.length-2];
+   }
+   if(periodCrossings.length>6) periodCrossings.shift();
+ }
+}
+function trackPhysicalFlip(oldState,newState,oldTime,newTime) {
+ const q=new THREE.Quaternion(newState[4],newState[5],newState[6],newState[3]).normalize();
+ const stemDirection=new THREE.Vector3(0,-1,0).applyQuaternion(q);
+ const projection=stemDirection.dot(new THREE.Vector3(0,-1,0));
+ // A crossing of the plane perpendicular to the initial stem direction
+ // marks a 90-degree passage; consecutive crossings are separated by
+ // approximately a half-turn for a clean intermediate-axis tumble.
+ if(previousStemProjection!==null && previousStemProjection*projection<0) {
+   const fraction=Math.abs(previousStemProjection)/(Math.abs(previousStemProjection)+Math.abs(projection));
+   const crossingTime=oldTime+fraction*(newTime-oldTime);
+   flipCrossings.push(crossingTime);flipCount++;
+   if(flipCrossings.length>=2) flipInterval=flipCrossings.at(-1)-flipCrossings.at(-2);
+   if(flipCrossings.length>8)flipCrossings.shift();
+   $('flipCount').textContent=String(flipCount);
+   $('flipInterval').textContent=flipInterval===null?'Waiting…':flipInterval.toFixed(4)+' s';
+ }
+ previousStemProjection=projection;
+ // Detect approximate return of the full attitude quaternion to the initial attitude.
+ const qdot=Math.abs(newState[3]); // initial attitude is identity
+ if(orientationReturnTime===null && newTime>0.25 && qdot>0.9995 &&
+    Math.hypot(newState[4],newState[5],newState[6])<.0316) {
+   orientationReturnTime=newTime;
+   $('orientationReturn').textContent='First near-return at '+newTime.toFixed(3)+' s';
+ }
+}
+function clearAxisTrails() {
+  for (const axis of ['x','y','z']) {
+    axisTrailPoints[axis].length = 0;
+    axisTrails[axis].geometry.setFromPoints([]);
+  }
+  // Do not immediately redraw the same frame's point; start a fresh trace
+  // from the next animation frame.
+  suppressTrailCaptureOnce = true;
+}
+function setAxisTracking(axis, enabled) {
+  axisTrailEnabled[axis] = enabled;
+  axisTrails[axis].line.visible = enabled;
+  $('track' + axis.toUpperCase()).classList.toggle('active', enabled);
+  $('track' + axis.toUpperCase()).setAttribute('aria-pressed', String(enabled));
+  if (!enabled) {
+    axisTrailPoints[axis].length = 0;
+    axisTrails[axis].geometry.setFromPoints([]);
+  }
+}
+for (const axis of ['x','y','z']) {
+  const button = $('track' + axis.toUpperCase());
+  button.addEventListener('pointerdown', e => e.stopPropagation());
+  button.addEventListener('click', e => {
+    e.stopPropagation();
+    setAxisTracking(axis, !axisTrailEnabled[axis]);
+  });
+}
+$('trackAll').addEventListener('pointerdown', e => e.stopPropagation());
+$('trackAll').addEventListener('click', e => {
+  e.stopPropagation();
+  for (const axis of ['x','y','z']) setAxisTracking(axis, true);
+});
+$('clearTracks').addEventListener('pointerdown', e => e.stopPropagation());
+$('clearTracks').addEventListener('click', e => {
+  e.stopPropagation();
+  clearAxisTrails();
+});
+
+function updateReadouts() {
+ ['cross','stem','thick','wx','wy','wz','speed'].forEach(id=>$(id+'Val').textContent=fmt(val(id)));
+}
+['cross','stem','thick'].forEach(id=>$(id).addEventListener('input',()=>{updateReadouts();rebuildBody();}));
+['wx','wy','wz'].forEach(id=>$(id).addEventListener('input',()=>{updateReadouts();resetSimulation();}));
+$('speed').addEventListener('input',updateReadouts);
+$('play').addEventListener('click',()=>{running=!running;$('play').textContent=running?'Pause':'Play';});
+$('reset').addEventListener('click',resetSimulation);
+$('kick').addEventListener('click',()=>{
+ state[0]+=.16;state[1]+=.13;state[2]+=.11;
+ periodCrossings=[];estimatedPeriod=null;omegaHistory=[];
+ const baseline=energyAndMomentum(state);
+ initialEnergy=baseline.E;initialMomentum=baseline.L;
+ const minIndex=props.I.indexOf(Math.min(...props.I));
+});
+
+function drawOmegaPlot() {
+ const canvas=$('omegaPlot'), ctx=canvas.getContext('2d');
+ const W=canvas.width,H=canvas.height;
+ ctx.clearRect(0,0,W,H);
+ ctx.strokeStyle='#293650';ctx.lineWidth=1;
+ for(let j=1;j<4;j++){const y=j*H/4;ctx.beginPath();ctx.moveTo(34,y);ctx.lineTo(W-8,y);ctx.stroke();}
+ ctx.fillStyle='#aab8cf';ctx.font='12px system-ui';ctx.fillText('ω',8,14);
+ if(omegaHistory.length<2)return;
+ const maxAbs=Math.max(1,...omegaHistory.flatMap(p=>p.w.map(Math.abs)));
+ const t0=omegaHistory[0].t,t1=omegaHistory[omegaHistory.length-1].t;
+ const colors=['#ff7777','#70e39a','#76aaff'];
+ for(let k=0;k<3;k++){
+   ctx.strokeStyle=colors[k];ctx.lineWidth=2;ctx.beginPath();
+   omegaHistory.forEach((p,i)=>{
+     const x=34+(p.t-t0)/Math.max(1e-9,t1-t0)*(W-46);
+     const y=H/2-p.w[k]/maxAbs*(H*.42);
+     if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);
+   });
+   ctx.stroke();
+ }
+ ctx.fillStyle='#ff7777';ctx.fillText('ωx',W-142,16);
+ ctx.fillStyle='#70e39a';ctx.fillText('ωy',W-94,16);
+ ctx.fillStyle='#76aaff';ctx.fillText('ωz',W-47,16);
+}
+function animate(now) {
+ requestAnimationFrame(animate);
+ const frameDt=Math.min((now-last)/1000,.04); last=now;
+ if(running && state) {
+   const total=frameDt*val('speed');
+   const n=Math.max(1,Math.ceil(total/.002));
+   const h=total/n;
+   for(let i=0;i<n;i++) {
+     const oldState=state;
+     const oldTime=simTime;
+     state=rk4(state,h);
+     simTime+=h;
+     trackPeriod(oldState,state,oldTime,simTime);
+     trackPhysicalFlip(oldState,state,oldTime,simTime);
+   }
+   body.quaternion.set(state[4],state[5],state[6],state[3]).normalize();
+ }
+ const w=state?state.slice(0,3):[0,0,0], [Ix,Iy,Iz]=props.I;
+ const Lbody=new THREE.Vector3(Ix*w[0],Iy*w[1],Iz*w[2]);
+ const R=new THREE.Matrix4().makeRotationFromQuaternion(body.quaternion);
+ const Lworld=Lbody.clone().applyMatrix4(R);
+ const omegaWorld=new THREE.Vector3(w[0],w[1],w[2]).applyMatrix4(R);
+ const conserved=energyAndMomentum(state);
+ const eDrift=initialEnergy>0?100*(conserved.E-initialEnergy)/initialEnergy:0;
+ const lDrift=initialMomentum>0?100*(conserved.L-initialMomentum)/initialMomentum:0;
+ $('energyNow').textContent=conserved.E.toFixed(5);
+ $('energyDrift').textContent=eDrift.toExponential(2)+' %';
+ $('momentumNow').textContent=conserved.L.toFixed(5);
+ $('momentumDrift').textContent=lDrift.toExponential(2)+' %';
+ $('simTimeValue').textContent=simTime.toFixed(3)+' s';
+ $('periodValue').textContent=estimatedPeriod===null?'Waiting for two matching crossings…':estimatedPeriod.toFixed(4)+' s';
+ omegaHistory.push({t:simTime,w:[...w]});
+ while(omegaHistory.length && simTime-omegaHistory[0].t>HISTORY_SECONDS) omegaHistory.shift();
+ drawOmegaPlot();
+ const setArrow=(arrow,v,scale)=>{ const mag=v.length(); if(mag>1e-8){arrow.visible=true;arrow.setDirection(v.clone().normalize());arrow.setLength(Math.min(2.8,Math.max(.25,mag*scale)),.18,.09);}else{arrow.visible=false;} };
+ setArrow(omegaArrow,omegaWorld,.45); setArrow(momentumArrow,Lworld,.22);
+ // Trace the positive endpoint of each body-fixed principal axis in world space.
+ // Equal display radii make the three axis-direction trajectories comparable.
+ if (running && !suppressTrailCaptureOnce) {
+   const q = body.quaternion;
+   const axisVectors = {
+     x:new THREE.Vector3(1,0,0),
+     y:new THREE.Vector3(0,1,0),
+     z:new THREE.Vector3(0,0,1)
+   };
+   for (const axis of ['x','y','z']) {
+     if (!axisTrailEnabled[axis]) continue;
+     const endpoint = axisVectors[axis].clone().multiplyScalar(2.7).applyQuaternion(q);
+     const points = axisTrailPoints[axis];
+     if (!points.length || points[points.length-1].distanceToSquared(endpoint) > .0018) {
+       points.push(endpoint);
+       if (points.length > 700) points.shift();
+       axisTrails[axis].geometry.setFromPoints(points);
+     }
+   }
+ }
+ suppressTrailCaptureOnce = false;
+ ghost.position.set(0,0,0);
+ $('overlay').querySelector('span').textContent=`t = ${simTime.toFixed(2)} s  •  ω(body) = (${w.map(v=>v.toFixed(2)).join(', ')})`;
+ $('overlay').querySelector('span').textContent=`t = ${simTime.toFixed(2)} s  •  ω(body) = (${w.map(v=>v.toFixed(2)).join(', ')})  •  yellow: ω, purple: L`;
+ renderer.render(scene,camera);
+}
+function resize() {
+ const w=view.clientWidth,h=view.clientHeight;
+ camera.aspect=w/h;camera.updateProjectionMatrix();renderer.setSize(w,h);
+}
+new ResizeObserver(resize).observe(view);
+camera.lookAt(0,0,0);
+updateReadouts();rebuildBody();resize();requestAnimationFrame(animate);
+</script>
+</body>
+</html>
